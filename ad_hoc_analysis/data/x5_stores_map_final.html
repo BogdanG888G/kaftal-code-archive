@@ -1,0 +1,977 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Торговые точки — картофельные чипсы</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
+
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        html, body, #map { height:100%; width:100%; font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif; }
+        #map { background:#f0f4f9; }
+
+        .top-panel {
+            position:fixed; top:16px; left:50%; transform:translateX(-50%); z-index:10000;
+            background:rgba(255,255,255,0.92); backdrop-filter:blur(16px) saturate(180%);
+            box-shadow:0 8px 40px rgba(0,0,0,0.08); border:1px solid rgba(255,255,255,0.6);
+            border-radius:20px; padding:14px 28px; display:flex; align-items:center;
+            gap:32px; min-width:600px; max-width:90vw; justify-content:center; flex-wrap:wrap;
+        }
+        .top-panel .brand-icon { font-size:28px; }
+        .top-panel .brand-title { font-size:18px; font-weight:800; color:#1a2634; letter-spacing:-0.3px; }
+        .top-panel .brand-sub { font-size:12px; font-weight:400; color:#6b7a8d; margin-top:2px; }
+        .top-panel .stats { display:flex; gap:20px; align-items:center; }
+        .stat-item { display:flex; flex-direction:column; align-items:center; }
+        .stat-value { font-size:16px; font-weight:700; color:#1a2634; }
+        .stat-label { font-size:10px; font-weight:600; color:#8a99aa; text-transform:uppercase; letter-spacing:0.5px; margin-top:2px; }
+        .stat-divider { width:1px; height:32px; background:#e4e9f0; }
+
+        #layer-switcher {
+            position:fixed; top:16px; left:24px; z-index:10001;
+            background:rgba(255,255,255,0.95); backdrop-filter:blur(16px);
+            border-radius:18px; padding:14px 18px;
+            box-shadow:0 8px 32px rgba(0,0,0,0.10); border:1px solid rgba(255,255,255,0.6);
+            min-width:200px;
+        }
+        #layer-switcher h4 {
+            font-size:11px; font-weight:700; color:#6b7a8d; text-transform:uppercase;
+            letter-spacing:0.6px; margin-bottom:10px;
+        }
+        .layer-option {
+            display:flex; align-items:center; gap:10px; padding:8px 10px;
+            border-radius:12px; cursor:pointer; transition:all 0.2s ease;
+            margin-bottom:4px; border:2px solid transparent;
+        }
+        .layer-option:hover { background:#f0f4f9; }
+        .layer-option.active { background:#EEF3FF; border-color:#4f7cff; }
+        .layer-option input[type="radio"] { display:none; }
+        .layer-icon { font-size:18px; }
+        .layer-label { font-size:13px; font-weight:600; color:#1a2634; line-height:1.3; }
+        .layer-sub { font-size:10px; color:#8a99aa; margin-top:1px; }
+
+        #filter-toggle {
+            position:fixed; top:20px; right:24px; z-index:10001;
+            border:none; border-radius:14px; padding:10px 18px;
+            background:rgba(255,255,255,0.92); backdrop-filter:blur(12px);
+            color:#1a2634; font-weight:600; font-size:13px; cursor:pointer;
+            box-shadow:0 4px 20px rgba(0,0,0,0.08); border:1px solid rgba(255,255,255,0.6);
+            transition:all 0.2s ease; display:flex; align-items:center; gap:8px;
+        }
+        #filter-toggle:hover { background:rgba(255,255,255,0.98); transform:translateY(-1px); }
+
+        #filters {
+            position:fixed; top:76px; right:24px; width:320px; z-index:10001;
+            background:rgba(255,255,255,0.95); backdrop-filter:blur(20px);
+            border-radius:20px; padding:20px 22px;
+            box-shadow:0 12px 48px rgba(0,0,0,0.12); border:1px solid rgba(255,255,255,0.6);
+            transition:transform 0.3s cubic-bezier(0.4,0,0.2,1),opacity 0.3s ease;
+            max-height:calc(100vh - 100px); overflow-y:auto;
+        }
+        #filters.collapsed { transform:translateX(360px); opacity:0; pointer-events:none; }
+        #filters h3 { margin:0 0 16px 0; color:#1a2634; font-size:17px; font-weight:700; }
+
+        .filter-group { margin-bottom:14px; }
+        .filter-group label { display:block; font-size:11px; font-weight:600; color:#6b7a8d; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:6px; }
+        .filter-group select, .filter-group input {
+            width:100%; border:1.5px solid #e4e9f0; border-radius:12px; padding:10px 14px;
+            font-size:13px; outline:none; background:#fff; color:#1a2634;
+            transition:border-color 0.2s ease; font-family:inherit;
+        }
+        .filter-group select:focus, .filter-group input:focus { border-color:#4f7cff; }
+
+        .btn-row { display:flex; gap:10px; margin-top:16px; }
+        .btn { flex:1; border:none; border-radius:12px; padding:11px 16px; font-weight:600; font-size:13px; cursor:pointer; transition:all 0.2s ease; font-family:inherit; }
+        .btn-apply { background:#4f7cff; color:#fff; }
+        .btn-apply:hover { background:#3d6ae6; transform:translateY(-1px); }
+        .btn-reset { background:#f0f4f9; color:#324155; }
+        .btn-reset:hover { background:#e4e9f0; }
+
+        /* ===== СТИЛЬНЫЙ ФИЛЬТР СЕТЕЙ ===== */
+        .chain-filter-group { margin-bottom:14px; }
+        .chain-filter-group .group-label {
+            display:block; font-size:11px; font-weight:600; color:#6b7a8d;
+            text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;
+        }
+        .chain-checkbox-wrap {
+            display:flex; flex-wrap:wrap; gap:8px;
+        }
+        .chain-checkbox-btn {
+            display:flex; align-items:center; gap:6px;
+            padding:6px 14px; border-radius:20px;
+            border:2px solid #e4e9f0; background:#fff;
+            font-size:13px; font-weight:600; color:#1a2634;
+            cursor:pointer; transition:all 0.2s ease;
+            user-select:none; font-family:inherit;
+        }
+        .chain-checkbox-btn:hover {
+            border-color:#b0c4d8; background:#f8fafc;
+        }
+        .chain-checkbox-btn.active {
+            border-color:#4f7cff; background:#EEF3FF;
+            box-shadow:0 2px 8px rgba(79,124,255,0.15);
+        }
+        .chain-checkbox-btn .dot {
+            width:12px; height:12px; border-radius:50%; flex-shrink:0;
+            border:1px solid rgba(0,0,0,0.06);
+        }
+        .chain-checkbox-btn input[type="checkbox"] { display:none; }
+        .chain-checkbox-btn .count {
+            font-weight:400; color:#8a99aa; font-size:11px; margin-left:2px;
+        }
+
+        /* ===== ДОП. ФИЛЬТР ДЛЯ ГОРОДОВ ===== */
+        .city-filter-group { margin-bottom:14px; display:none; }
+        .city-filter-group label {
+            display:block; font-size:11px; font-weight:600; color:#6b7a8d;
+            text-transform:uppercase; letter-spacing:0.5px; margin-bottom:6px;
+        }
+        .city-filter-group select {
+            width:100%; border:1.5px solid #e4e9f0; border-radius:12px;
+            padding:10px 14px; font-size:13px; outline:none; background:#fff;
+            color:#1a2634; transition:border-color 0.2s ease; font-family:inherit;
+        }
+        .city-filter-group select:focus { border-color:#4f7cff; }
+
+        .filters-note {
+            margin-top:16px; padding-top:14px; border-top:1px solid #eef2f7;
+            font-size:12px; color:#6b7a8d; line-height:1.6;
+        }
+
+        /* ===== ЛЕГЕНДА ===== */
+        #legend {
+            position:fixed; left:20px; bottom:24px; z-index:10000;
+            background:rgba(255,255,255,0.92); backdrop-filter:blur(12px);
+            border-radius:16px; padding:16px 20px;
+            box-shadow:0 4px 24px rgba(0,0,0,0.08);
+            border:1px solid rgba(255,255,255,0.6);
+            min-width:180px; max-width:260px;
+            transition:all 0.3s ease;
+        }
+        .legend-title {
+            font-weight:700; font-size:13px; color:#1a2634; margin-bottom:10px;
+            display:flex; align-items:center; gap:8px;
+        }
+        .legend-title .icon { font-size:16px; }
+        .legend-item {
+            display:flex; align-items:center; gap:10px; margin:6px 0;
+            font-size:12px; color:#324155; padding:4px 6px;
+            border-radius:8px; transition:background 0.2s;
+        }
+        .legend-item:hover { background:rgba(0,0,0,0.04); }
+        .legend-dot {
+            width:14px; height:14px; border-radius:50%; flex-shrink:0;
+            border:1px solid rgba(0,0,0,0.06); box-shadow:0 1px 3px rgba(0,0,0,0.1);
+        }
+        .legend-label { flex:1; }
+        .legend-count {
+            font-weight:600; color:#8a99aa; font-size:11px;
+            background:#f0f4f9; padding:0 8px; border-radius:12px; line-height:20px;
+        }
+        .legend-divider { border:none; border-top:1px solid #eef2f7; margin:10px 0; }
+        .legend-hint { font-size:11px; color:#8a99aa; line-height:1.5; }
+
+        .colorbar-wrap { margin-top:8px; }
+        .colorbar { height:10px; border-radius:8px; margin:4px 0; }
+        .colorbar-labels { display:flex; justify-content:space-between; font-size:10px; color:#8a99aa; }
+
+        /* POPUPS */
+        .store-popup { width:400px; font-family:inherit; color:#1a2634; }
+        .city-popup { width:340px; font-family:inherit; color:#1a2634; }
+        .region-popup { width:320px; font-family:inherit; color:#1a2634; }
+
+        .popup-header { padding:16px 20px; border-radius:16px 16px 0 0; }
+        .popup-header .badge {
+            display:inline-block; background:rgba(255,255,255,0.2);
+            padding:2px 10px; border-radius:20px; font-size:10px;
+            font-weight:600; color:#fff; text-transform:uppercase;
+            letter-spacing:0.5px; margin-bottom:6px;
+        }
+        .popup-title { font-size:17px; font-weight:800; line-height:1.3; color:#fff; }
+        .popup-subtitle { margin-top:4px; font-size:12px; opacity:0.9; color:#fff; }
+
+        .popup-body {
+            background:#fafcfe; border:1px solid #eef2f7; border-top:none;
+            border-radius:0 0 16px 16px; padding:16px 20px 20px;
+        }
+        .popup-meta {
+            display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px;
+            color:#6b7a8d; margin-bottom:14px; padding-bottom:12px;
+            border-bottom:1px solid #eef2f7;
+        }
+
+        .kpi-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
+        .kpi-grid-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:14px; }
+        .mini-kpi {
+            background:#fff; border:1px solid #eef2f7; border-radius:12px;
+            padding:10px 12px;
+        }
+        .mini-kpi .val { font-size:15px; font-weight:700; color:#1a2634; }
+        .mini-kpi .lbl {
+            margin-top:3px; font-size:10px; font-weight:600; color:#8a99aa;
+            text-transform:uppercase; letter-spacing:0.3px;
+        }
+
+        .section-title {
+            margin:14px 0 8px; font-size:11px; font-weight:700; color:#6b7a8d;
+            text-transform:uppercase; letter-spacing:0.5px;
+        }
+        .spark-box {
+            background:#fff; border:1px solid #eef2f7; border-radius:12px;
+            padding:6px 8px; margin-bottom:6px;
+        }
+
+        .brand-list {
+            background:#fff; border:1px solid #eef2f7; border-radius:12px;
+            padding:10px 12px; max-height:300px; overflow-y:auto;
+        }
+        .brand-row {
+            display:grid; grid-template-columns:1fr auto; gap:10px;
+            align-items:center; margin-bottom:8px;
+        }
+        .brand-row:last-child { margin-bottom:0; }
+        .brand-name {
+            font-size:12px; font-weight:600; color:#1a2634;
+            white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+        }
+        .brand-bar-wrap {
+            height:6px; background:#eef2f7; border-radius:999px;
+            overflow:hidden; margin-top:3px;
+        }
+        .brand-bar { height:6px; border-radius:999px; }
+        .brand-val {
+            font-size:12px; font-weight:600; color:#6b7a8d; white-space:nowrap;
+        }
+        .show-more-btn {
+            margin-top:10px; padding:8px 16px; background:#f0f4f9;
+            border:1px solid #e4e9f0; border-radius:10px; font-size:12px;
+            font-weight:600; color:#4f7cff; cursor:pointer; width:100%;
+            font-family:inherit; display:flex; align-items:center;
+            justify-content:center; gap:8px;
+        }
+        .popup-footer {
+            margin-top:12px; padding-top:10px; border-top:1px solid #eef2f7;
+            font-size:11px; color:#8a99aa;
+        }
+
+        .leaflet-popup-content-wrapper {
+            border-radius:16px !important; padding:0 !important;
+            overflow:hidden; box-shadow:0 16px 48px rgba(0,0,0,0.18) !important;
+        }
+        .leaflet-popup-content { margin:0 !important; min-width:300px; }
+        .leaflet-popup-close-button {
+            top:12px !important; right:12px !important;
+            color:rgba(255,255,255,0.7) !important; font-size:20px !important;
+            font-weight:300 !important;
+        }
+        .leaflet-popup-close-button:hover { color:#fff !important; }
+
+        .layer-notice {
+            background:#FFF8E1; border:1px solid #FFE082; border-radius:10px;
+            padding:8px 12px; font-size:12px; color:#795548; margin-bottom:12px;
+            display:none;
+        }
+
+        #loading {
+            position:fixed; top:0;left:0;width:100%;height:100%;
+            background:rgba(255,255,255,0.8); z-index:99999;
+            display:flex; flex-direction:column; align-items:center;
+            justify-content:center; font-size:20px; color:#1a2634; font-weight:600;
+        }
+        #loading .spinner {
+            width:50px; height:50px; border:5px solid #eef2f7;
+            border-top-color:#4f7cff; border-radius:50%;
+            animation:spin 0.9s linear infinite; margin-bottom:20px;
+        }
+        @keyframes spin { to { transform:rotate(360deg); } }
+
+        .city-label {
+            pointer-events: none;
+            font-size: 13px;
+            font-weight: 600;
+            color: #1a2634;
+            text-shadow: 0 1px 4px rgba(255,255,255,0.9);
+            background: rgba(255,255,255,0.7);
+            padding: 2px 8px;
+            border-radius: 10px;
+            border: 1px solid rgba(0,0,0,0.08);
+            white-space: nowrap;
+            backdrop-filter: blur(2px);
+        }
+    </style>
+</head>
+<body>
+    <div id="loading"><div class="spinner"></div>Загрузка данных...</div>
+    <div id="map"></div>
+
+    <!-- СЛОИ -->
+    <div id="layer-switcher">
+        <h4>📍 Режим карты</h4>
+        <label class="layer-option active" id="lopt-stores" onclick="switchLayer('stores')">
+            <input type="radio" name="layer" value="stores" checked/>
+            <span class="layer-icon">🏪</span>
+            <div>
+                <div class="layer-label">Магазины</div>
+                <div class="layer-sub">Точки продаж, выручка</div>
+            </div>
+        </label>
+        <label class="layer-option" id="lopt-cities" onclick="switchLayer('cities')">
+            <input type="radio" name="layer" value="cities"/>
+            <span class="layer-icon">🏙️</span>
+            <div>
+                <div class="layer-label">Города</div>
+                <div class="layer-sub">Продажи на душу населения</div>
+            </div>
+        </label>
+        <label class="layer-option" id="lopt-regions" onclick="switchLayer('regions')">
+            <input type="radio" name="layer" value="regions"/>
+            <span class="layer-icon">🗺️</span>
+            <div>
+                <div class="layer-label">Регионы</div>
+                <div class="layer-sub">Сводка по регионам</div>
+            </div>
+        </label>
+    </div>
+
+    <!-- TOP PANEL -->
+    <div class="top-panel">
+        <div>
+            <span class="brand-icon">🥔</span>
+            <span class="brand-title" id="panel-title">Федеральные сети</span>
+            <div class="brand-sub" id="panel-sub">Картофельные чипсы на карте</div>
+        </div>
+        <div class="stats">
+            <div class="stat-item">
+                <span class="stat-value" id="kpi-stores">0</span>
+                <span class="stat-label" id="kpi-stores-lbl">Магазинов</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-item">
+                <span class="stat-value" id="kpi-rev">0 ₽</span>
+                <span class="stat-label">Выручка</span>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat-item">
+                <span class="stat-value" id="kpi-qty">0 шт</span>
+                <span class="stat-label" id="kpi-qty-lbl">Продажи</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- FILTER TOGGLE -->
+    <button id="filter-toggle">⚙️ Фильтры</button>
+
+    <!-- FILTERS -->
+    <div id="filters">
+        <h3>🔍 Фильтры</h3>
+        <div class="layer-notice" id="layer-notice">
+            Фильтры по сети/формату работают только в режиме «Магазины»
+        </div>
+
+        <div class="chain-filter-group" id="chain-filter-block">
+            <label class="group-label">Сеть</label>
+            <div id="chain-checkboxes" class="chain-checkbox-wrap"></div>
+        </div>
+
+        <div class="filter-group">
+            <label>Регион</label>
+            <select id="f-region"><option value="">Все регионы</option></select>
+        </div>
+        <div class="filter-group">
+            <label>Город</label>
+            <select id="f-city"><option value="">Все города</option></select>
+        </div>
+        <!-- Фильтр формата магазина УДАЛЁН -->
+
+        <!-- Дополнительный фильтр для городов -->
+        <div class="city-filter-group" id="city-filter-block">
+            <label>Население</label>
+            <select id="sel-population-filter">
+                <option value="all" selected>Все города</option>
+                <option value="only_with_pop">Только с населением</option>
+                <option value="only_without_pop">Только без населения</option>
+            </select>
+        </div>
+
+        <div class="filter-group">
+            <label>Поиск</label>
+            <input id="f-search" type="text" placeholder="Адрес, город, название..."/>
+        </div>
+        <div class="btn-row">
+            <button class="btn btn-apply" id="btn-apply">Применить</button>
+            <button class="btn btn-reset" id="btn-reset">Сбросить</button>
+        </div>
+        <div class="filters-note" id="filters-note"></div>
+    </div>
+
+    <!-- LEGEND -->
+    <div id="legend"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+    <script>
+    // ─── ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ ──────────────────────────────────────────
+    let STORES = [];
+    let CITIES = [];
+    let REGIONS_DATA = [];
+    let DETAILS = {};
+    const COLOR_MAP = {"Пятёрочка": "#2ECC71", "Перекресток": "#E63946", "Перекресток-Джем": "#F4A261", "X5 United": "#457B9D", "Магнит": "#FFA500"};
+    const DEFAULT_CENTER = [54.20864007, 47.77208344];
+    const TOTAL_ALL_STORES = 48225;
+    const TOTAL_GEO_STORES = 48196;
+
+    let map, cluster, cityLayerGroup, regionsLayerGroup;
+    let currentLayer = 'stores';
+
+    // ─── УТИЛИТЫ ──────────────────────────────────────────────────────────
+    const uniq = arr => [...new Set(arr.filter(x => x && String(x).trim() !== '' && x !== '—'))].sort((a,b) => String(a).localeCompare(String(b),'ru'));
+    const esc  = s => String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+    const fmtNum   = n => (n===null||n===undefined||Number.isNaN(Number(n))) ? '—' : Number(n).toLocaleString('ru-RU',{maximumFractionDigits:0});
+    const fmtMoney = n => (n===null||n===undefined||Number.isNaN(Number(n))) ? '—' : Number(n).toLocaleString('ru-RU',{maximumFractionDigits:0})+' ₽';
+    const fmtPrice = n => (n===null||n===undefined||Number.isNaN(Number(n))) ? '—' : Number(n).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' ₽';
+    const fmtPc    = n => (n===null||n===undefined||Number.isNaN(Number(n))) ? '—' : Number(n).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+    function fillSelect(el, items, firstText) {
+        el.innerHTML = '';
+        const first = document.createElement('option');
+        first.value = ''; first.textContent = firstText;
+        el.appendChild(first);
+        items.forEach(item => {
+            const opt = document.createElement('option');
+            opt.value = item; opt.textContent = item;
+            el.appendChild(opt);
+        });
+    }
+
+    function perCapitaColor(value, min, max) {
+        if (value === null || value === undefined) return '#aaaaaa';
+        const t = Math.max(0, Math.min(1, (value - min) / Math.max(max - min, 0.001)));
+        const stops = [
+            [0,   [99,  179, 237]],
+            [0.25,[72,  187, 120]],
+            [0.5, [246, 224,  94]],
+            [0.75,[237, 137,  54]],
+            [1.0, [197,  48,  48]],
+        ];
+        let r=stops[0][1][0], g=stops[0][1][1], b=stops[0][1][2];
+        for (let i=0; i<stops.length-1; i++) {
+            const [t0, c0] = stops[i];
+            const [t1, c1] = stops[i+1];
+            if (t >= t0 && t <= t1) {
+                const f = (t - t0) / (t1 - t0);
+                r = Math.round(c0[0] + f*(c1[0]-c0[0]));
+                g = Math.round(c0[1] + f*(c1[1]-c0[1]));
+                b = Math.round(c0[2] + f*(c1[2]-c0[2]));
+                break;
+            }
+        }
+        return `rgb(${r},${g},${b})`;
+    }
+
+    const REGION_COLORS = ['#E63946','#457B9D','#2A9D8F','#E9C46A','#F4A261','#264653','#A8DADC','#6D6875','#8E5CF6','#E67E22','#2ECC71','#3498DB','#9B59B6','#1ABC9C','#F39C12','#D35400','#C0392B','#2980B9','#7F8C8D','#27AE60'];
+
+    // ─── ПОПАПЫ ──────────────────────────────────────────────────────────
+    function sparkline(values, color) {
+        if (!values || values.length < 2) return '<div style="padding:8px 4px;color:#b0c0d0;font-size:12px;">Нет данных</div>';
+        const w=340, h=40;
+        const maxV=Math.max(...values), minV=Math.min(...values), range=(maxV-minV)||1;
+        const step=w/(values.length-1);
+        const pts=values.map((v,i)=>{ const x=i*step; const y=h-((v-minV)/range)*(h-6)-3; return `${x},${y}`; }).join(' ');
+        const area=`0,${h} ${pts} ${w},${h}`;
+        return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block;width:100%;height:40px;">
+            <polygon points="${area}" fill="${color}" opacity="0.12"/>
+            <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>`;
+    }
+
+    function buildBrandsHtml(allBrands) {
+        if (!allBrands || allBrands.length === 0) return '<div style="font-size:12px;color:#b0c0d0;padding:8px 12px;">Нет данных</div>';
+        const palette=['#E63946','#457B9D','#F4A261','#2A9D8F','#8E5CF6','#E67E22','#2ECC71','#3498DB','#9B59B6','#1ABC9C'];
+        const maxVal = Math.max(...allBrands.map(x=>Number(x.brand_rev||0)), 1);
+        const listId = 'bl-'+Math.random().toString(36).substr(2,9);
+        const top5 = allBrands.slice(0, 5);
+        const rest = allBrands.slice(5);
+        let html = `<div class="brand-list" id="${listId}">`;
+        top5.forEach((b,i) => {
+            const w = Math.max(6, (Number(b.brand_rev||0)/maxVal)*100);
+            html += `<div class="brand-row"><div><div class="brand-name">${esc(b.brand)}</div><div class="brand-bar-wrap"><div class="brand-bar" style="width:${w}%;background:${palette[i%palette.length]};"/></div></div><div class="brand-val">${fmtMoney(b.brand_rev)}</div></div>`;
+        });
+        if (rest.length > 0) {
+            html += `<div id="${listId}-more" style="display:none;">`;
+            rest.forEach((b,i) => {
+                const idx = i+5; const w = Math.max(6, (Number(b.brand_rev||0)/maxVal)*100);
+                html += `<div class="brand-row"><div><div class="brand-name">${esc(b.brand)}</div><div class="brand-bar-wrap"><div class="brand-bar" style="width:${w}%;background:${palette[idx%palette.length]};"/></div></div><div class="brand-val">${fmtMoney(b.brand_rev)}</div></div>`;
+            });
+            html += `</div><button class="show-more-btn" onclick="toggleBrands('${listId}',${allBrands.length})">📊 Показать все (${allBrands.length})</button>`;
+        }
+        html += '</div>';
+        return html;
+    }
+    window.toggleBrands = function(listId, total) {
+        const moreBlock = document.getElementById(listId+'-more');
+        const container = document.getElementById(listId);
+        const btn = container?.querySelector('button');
+        if (!moreBlock || !btn) return;
+        if (moreBlock.style.display === 'none') { moreBlock.style.display='block'; btn.innerHTML='📊 Скрыть'; }
+        else { moreBlock.style.display='none'; btn.innerHTML=`📊 Показать все (${total})`; }
+    };
+
+    function makeStorePopup(store, detail) {
+        const color = COLOR_MAP[store.c] || '#7c8798';
+        return `<div class="store-popup">
+            <div class="popup-header" style="background:linear-gradient(135deg,${color} 0%,#1a2634 100%);">
+                <div class="badge">${esc(store.c||'—')}</div>
+                <div class="popup-title">🏪 ${esc(store.n)}</div>
+                <div class="popup-subtitle">${esc(detail.format||'—')} · code: ${esc(detail.store_code||'—')}</div>
+            </div>
+            <div class="popup-body">
+                <div class="popup-meta">
+                    <span>📍 ${esc(detail.address||'—')}</span>
+                    <span>🏙️ ${esc(detail.city||'—')}</span>
+                    <span>🧭 ${esc(detail.geo_precision||'—')}</span>
+                </div>
+                <div class="kpi-grid">
+                    <div class="mini-kpi"><div class="val" style="color:#E63946;">${fmtMoney(store.rev)}</div><div class="lbl">Выручка</div></div>
+                    <div class="mini-kpi"><div class="val" style="color:#457B9D;">${fmtNum(store.qty)} шт</div><div class="lbl">Продажи</div></div>
+                    <div class="mini-kpi"><div class="val">${fmtPrice(detail.avg_price)}</div><div class="lbl">Средняя цена</div></div>
+                    <div class="mini-kpi"><div class="val">${fmtPrice(detail.avg_cost)}</div><div class="lbl">Себестоимость</div></div>
+                    <div class="mini-kpi"><div class="val">${fmtNum(detail.periods_count)}</div><div class="lbl">Периодов</div></div>
+                    <div class="mini-kpi"><div class="val">${fmtMoney(detail.avg_month_rev)}</div><div class="lbl">Ср. выручка/мес</div></div>
+                </div>
+                <div class="section-title">📈 Динамика выручки</div>
+                <div class="spark-box">${sparkline(detail.dyn?.rev||[], color)}</div>
+                <div class="section-title">📦 Динамика продаж</div>
+                <div class="spark-box">${sparkline(detail.dyn?.qty||[], '#457B9D')}</div>
+                <div class="section-title">🏷️ Бренды</div>
+                ${buildBrandsHtml(detail.all_brands||[])}
+                <div class="popup-footer">Брендов: <strong>${fmtNum(detail.brands_count)}</strong> · Топ: <strong>${esc(detail.top_brand||'—')}</strong></div>
+            </div>
+        </div>`;
+    }
+
+    function makeCityPopup(city) {
+        const pc = city.qty_per_1000;
+        const hasPopulation = city.population !== null && city.population !== undefined;
+        const rank = city.rank_per_capita ? `#${city.rank_per_capita} ` : '';
+        const popStr = hasPopulation ? fmtNum(city.population) : 'Нет данных';
+        const pcStr = pc !== null && pc !== undefined ? fmtPc(pc) : '—';
+        return `<div class="city-popup">
+            <div class="popup-header" style="background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);">
+                <div class="badge">${rank}ГОРОД</div>
+                <div class="popup-title">🏙️ ${esc(city.city)}</div>
+                <div class="popup-subtitle">${esc(city.region||'—')}</div>
+            </div>
+            <div class="popup-body">
+                ${hasPopulation ? `
+                <div class="per-capita-kpi">
+                    <div class="big-val">${pcStr}</div>
+                    <div class="big-lbl">продаж на 1 000 жителей</div>
+                </div>` : `<div style="background:#fff3cd;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:12px;color:#856404;">
+                    ℹ️ Данные о населении не найдены
+                </div>`}
+                <div class="kpi-grid">
+                    <div class="mini-kpi"><div class="val" style="color:#764ba2;">${fmtNum(city.qty)} шт</div><div class="lbl">Всего продаж</div></div>
+                    <div class="mini-kpi"><div class="val" style="color:#E63946;">${fmtMoney(city.rev)}</div><div class="lbl">Выручка</div></div>
+                    <div class="mini-kpi"><div class="val">${fmtNum(city.stores)}</div><div class="lbl">Магазинов</div></div>
+                    <div class="mini-kpi"><div class="val">${popStr}</div><div class="lbl">Население</div></div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    function makeRegionPopup(region, color) {
+        return `<div class="region-popup">
+            <div class="popup-header" style="background:linear-gradient(135deg,${color} 0%,#1a2634 100%);">
+                <div class="badge">РЕГИОН</div>
+                <div class="popup-title">🗺️ ${esc(region.name)}</div>
+            </div>
+            <div class="popup-body">
+                <div class="kpi-grid-3">
+                    <div class="mini-kpi"><div class="val" style="color:#E63946;">${fmtNum(region.qty)}</div><div class="lbl">Продажи, шт</div></div>
+                    <div class="mini-kpi"><div class="val">${fmtNum(region.stores)}</div><div class="lbl">Магазинов</div></div>
+                    <div class="mini-kpi"><div class="val">${fmtNum(region.cities)}</div><div class="lbl">Городов</div></div>
+                </div>
+                <div class="kpi-grid">
+                    <div class="mini-kpi"><div class="val" style="color:#E63946;">${fmtMoney(region.rev)}</div><div class="lbl">Выручка</div></div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    // ─── KPI UPDATE ────────────────────────────────────────────────────────
+    function updateKpi(rows, layer) {
+        const rev = rows.reduce((a,x)=>a+Number(x.rev||x.rev||0),0);
+        const qty = rows.reduce((a,x)=>a+Number(x.qty||x.qty||0),0);
+        document.getElementById('kpi-rev').textContent = fmtMoney(rev);
+        document.getElementById('kpi-qty').textContent = fmtNum(qty)+' шт';
+
+        if (layer === 'stores') {
+            document.getElementById('kpi-stores').textContent = fmtNum(rows.length);
+            document.getElementById('kpi-stores-lbl').textContent = 'Магазинов';
+            document.getElementById('panel-title').textContent = 'Федеральные сети';
+            document.getElementById('panel-sub').textContent = 'Картофельные чипсы — магазины';
+            document.getElementById('filters-note').innerHTML = `Всего: <strong>${fmtNum(TOTAL_ALL_STORES)}</strong> · На карте: <strong>${fmtNum(TOTAL_GEO_STORES)}</strong> · Показано: <strong>${fmtNum(rows.length)}</strong>`;
+        } else if (layer === 'cities') {
+            document.getElementById('kpi-stores').textContent = fmtNum(rows.length);
+            document.getElementById('kpi-stores-lbl').textContent = 'Городов';
+            document.getElementById('panel-title').textContent = 'Продажи на душу населения';
+            document.getElementById('panel-sub').textContent = 'Суммарная выручка и количество';
+            const withPop = rows.filter(x => x.population !== null && x.population !== undefined).length;
+            document.getElementById('filters-note').innerHTML = `Городов: <strong>${fmtNum(rows.length)}</strong> (с населением: ${fmtNum(withPop)})`;
+        } else if (layer === 'regions') {
+            document.getElementById('kpi-stores').textContent = fmtNum(rows.length);
+            document.getElementById('kpi-stores-lbl').textContent = 'Регионов';
+            document.getElementById('panel-title').textContent = 'Регионы';
+            document.getElementById('panel-sub').textContent = 'Сводка по регионам';
+            document.getElementById('filters-note').innerHTML = `Данные по <strong>${fmtNum(rows.length)}</strong> регионам`;
+        }
+    }
+
+    // ─── LEGEND ────────────────────────────────────────────────────────────
+    function updateLegendStores(rows) {
+        const counts = {};
+        rows.forEach(s => { counts[s.c] = (counts[s.c]||0)+1; });
+        const chains = uniq(rows.map(x => x.c));
+        let html = `<div class="legend-title"><span class="icon">🏪</span> Сети</div>`;
+        chains.forEach(chain => {
+            const color = COLOR_MAP[chain] || '#7c8798';
+            html += `<div class="legend-item">
+                <span class="legend-dot" style="background:${color};"></span>
+                <span class="legend-label">${chain}</span>
+                <span class="legend-count">${counts[chain]||0}</span>
+            </div>`;
+        });
+        html += `<hr class="legend-divider"/>
+                <div class="legend-hint">Размер точки = выручка</div>`;
+        document.getElementById('legend').innerHTML = html;
+    }
+
+    function updateLegendCities(rows) {
+        const vals = rows.map(x=>x.qty_per_1000).filter(x=>x!==null&&x!==undefined);
+        const minV = vals.length ? Math.min(...vals) : 0;
+        const maxV = vals.length ? Math.max(...vals) : 1;
+        const grad = 'linear-gradient(to right, rgb(99,179,237), rgb(72,187,120), rgb(246,224,94), rgb(237,137,54), rgb(197,48,48))';
+        let html = `<div class="legend-title"><span class="icon">🏙️</span> Продажи / 1 000 жителей</div>
+        <div class="colorbar-wrap">
+            <div class="colorbar" style="background:${grad};"></div>
+            <div class="colorbar-labels">
+                <span>${fmtPc(minV)}</span>
+                <span>${fmtPc((minV+maxV)/2)}</span>
+                <span>${fmtPc(maxV)}</span>
+            </div>
+        </div>
+        <hr class="legend-divider"/>
+        <div class="legend-hint">Серый = нет данных о населении<br>Размер = абс. продажи</div>`;
+        document.getElementById('legend').innerHTML = html;
+    }
+
+    function updateLegendRegions(rows) {
+        let html = `<div class="legend-title"><span class="icon">🗺️</span> Регионы</div>`;
+        rows.forEach((region, i) => {
+            const color = REGION_COLORS[i % REGION_COLORS.length];
+            html += `<div class="legend-item">
+                <span class="legend-dot" style="background:${color};"></span>
+                <span class="legend-label">${region.name}</span>
+                <span class="legend-count">${fmtNum(region.qty)} шт</span>
+            </div>`;
+        });
+        html += `<hr class="legend-divider"/>
+                <div class="legend-hint">Размер = кол-во продаж</div>`;
+        document.getElementById('legend').innerHTML = html;
+    }
+
+    // ─── RENDER FUNCTIONS ─────────────────────────────────────────────────
+    function renderStores(rows) {
+        cluster.clearLayers();
+        rows.forEach(store => {
+            const color = COLOR_MAP[store.c] || '#7c8798';
+            const marker = L.circleMarker([store.lat, store.lon], {
+                radius: store.r, color: color, weight:2,
+                fillColor: color, fillOpacity:0.7, opacity:0.9
+            });
+            marker.bindTooltip(`<strong>${esc(store.n)}</strong><br>${esc(store.c)} · ${fmtMoney(store.rev)}`, {direction:'top',sticky:true});
+            marker.bindPopup((layer) => {
+                const detail = DETAILS[store.id] || {};
+                return makeStorePopup(store, detail);
+            }, {maxWidth:430, closeButton:true});
+            cluster.addLayer(marker);
+        });
+        updateKpi(rows, 'stores');
+        updateLegendStores(rows);
+    }
+
+    function renderCities(rows) {
+        cityLayerGroup.clearLayers();
+        const pcVals = rows.map(x=>x.qty_per_1000).filter(x=>x!==null&&x!==undefined);
+        const minPc = pcVals.length ? Math.min(...pcVals) : 0;
+        const maxPc = pcVals.length ? Math.max(...pcVals) : 1;
+
+        rows.forEach(city => {
+            const color = perCapitaColor(city.qty_per_1000, minPc, maxPc);
+            const marker = L.circleMarker([city.lat, city.lon], {
+                radius: city.r || 8,
+                color: '#fff', weight: 2,
+                fillColor: color, fillOpacity: 0.82, opacity: 0.9
+            });
+            const pcStr = city.qty_per_1000 !== null && city.qty_per_1000 !== undefined ? fmtPc(city.qty_per_1000)+' шт/1000' : 'нет данных';
+            marker.bindTooltip(`<strong>${esc(city.city)}</strong><br>На 1000 жит.: <b>${pcStr}</b><br>Продаж: ${fmtNum(city.qty)} шт`, {direction:'top', sticky:true});
+            marker.bindPopup(makeCityPopup(city), {maxWidth:380, closeButton:true});
+            cityLayerGroup.addLayer(marker);
+
+            const labelIcon = L.divIcon({
+                className: 'city-label',
+                html: `<div>${esc(city.city)}</div>`,
+                iconSize: [0,0],
+                iconAnchor: [0, -12]
+            });
+            const label = L.marker([city.lat, city.lon], { icon: labelIcon, interactive: false });
+            cityLayerGroup.addLayer(label);
+        });
+
+        updateKpi(rows, 'cities');
+        updateLegendCities(rows);
+    }
+
+    function renderRegions(rows) {
+        regionsLayerGroup.clearLayers();
+        rows.forEach((region, i) => {
+            const color = REGION_COLORS[i % REGION_COLORS.length];
+            const marker = L.circleMarker([region.lat, region.lon], {
+                radius: region.r,
+                color: '#fff', weight: 3,
+                fillColor: color, fillOpacity: 0.65, opacity: 1.0
+            });
+            marker.bindTooltip(
+                `<strong>${esc(region.name)}</strong><br>Продажи: ${fmtNum(region.qty)} шт`,
+                {direction:'top', sticky:true}
+            );
+            marker.bindPopup(makeRegionPopup(region, color), {maxWidth:360, closeButton:true});
+            regionsLayerGroup.addLayer(marker);
+        });
+        updateKpi(rows, 'regions');
+        updateLegendRegions(rows);
+    }
+
+    // ─── FILTERS ──────────────────────────────────────────────────────────
+    function getSelectedChains() {
+        return [...document.querySelectorAll('#chain-checkboxes input[type="checkbox"]')]
+            .filter(cb => cb.checked).map(cb => cb.value);
+    }
+
+    function getFilteredStores() {
+        const chains = getSelectedChains();
+        const region = document.getElementById('f-region').value;
+        const city   = document.getElementById('f-city').value;
+        const search = (document.getElementById('f-search').value||'').trim().toLowerCase();
+        return STORES.filter(s => {
+            if (!chains.includes(s.c)) return false;
+            const det = DETAILS[s.id] || {};
+            if (region && det.region !== region) return false;
+            if (city   && det.city   !== city)   return false;
+            if (search) {
+                const hay = [s.n, det.address, det.city, det.region, det.store_code, s.c].join(' ').toLowerCase();
+                if (!hay.includes(search)) return false;
+            }
+            return true;
+        });
+    }
+
+    function getFilteredCities() {
+        const region = document.getElementById('f-region').value;
+        const city   = document.getElementById('f-city').value;
+        const search = (document.getElementById('f-search').value||'').trim().toLowerCase();
+        const popFilter = document.getElementById('sel-population-filter').value;
+        return CITIES.filter(c => {
+            if (region && c.region !== region) return false;
+            if (city   && c.city   !== city)   return false;
+            if (search) {
+                const hay = [c.city, c.region].join(' ').toLowerCase();
+                if (!hay.includes(search)) return false;
+            }
+            if (popFilter === 'only_with_pop' && (c.population === null || c.population === undefined || Number.isNaN(c.population))) {
+                return false;
+            }
+            if (popFilter === 'only_without_pop' && !(c.population === null || c.population === undefined || Number.isNaN(c.population))) {
+                return false;
+            }
+            return true;
+        });
+    }
+
+    function getFilteredRegions() {
+        const search = (document.getElementById('f-search').value||'').trim().toLowerCase();
+        return REGIONS_DATA.filter(r => {
+            if (search && !r.name.toLowerCase().includes(search)) return false;
+            return true;
+        });
+    }
+
+    // ─── SWITCH LAYER ─────────────────────────────────────────────────────
+    window.switchLayer = function(layer) {
+        currentLayer = layer;
+        ['stores','cities','regions'].forEach(l => {
+            document.getElementById(`lopt-${l}`).classList.toggle('active', l===layer);
+        });
+
+        const isStores = layer === 'stores';
+        const isCities = layer === 'cities';
+        const isRegions = layer === 'regions';
+
+        document.getElementById('chain-filter-block').style.display = isStores ? '' : 'none';
+        document.getElementById('city-filter-block').style.display = isCities ? '' : 'none';
+        document.getElementById('layer-notice').style.display = isStores ? 'none' : '';
+
+        if (isCities) {
+            const cityRegions = uniq(CITIES.map(c => c.region).filter(Boolean));
+            const cityCities = uniq(CITIES.map(c => c.city).filter(Boolean));
+            fillSelect(document.getElementById('f-region'), cityRegions, 'Все регионы');
+            fillSelect(document.getElementById('f-city'), cityCities, 'Все города');
+        } else if (isStores) {
+            const storeRegions = uniq(Object.values(DETAILS).map(d => d.region).filter(Boolean));
+            const storeCities = uniq(Object.values(DETAILS).map(d => d.city).filter(Boolean));
+            fillSelect(document.getElementById('f-region'), storeRegions, 'Все регионы');
+            fillSelect(document.getElementById('f-city'), storeCities, 'Все города');
+        } else {
+            // для регионов не обновляем списки, т.к. их там быть не должно
+            // можно оставить, но не обязательно
+        }
+
+        if (isStores) {
+            map.addLayer(cluster);
+            map.removeLayer(cityLayerGroup);
+            map.removeLayer(regionsLayerGroup);
+        } else if (isCities) {
+            map.removeLayer(cluster);
+            map.addLayer(cityLayerGroup);
+            map.removeLayer(regionsLayerGroup);
+        } else if (isRegions) {
+            map.removeLayer(cluster);
+            map.removeLayer(cityLayerGroup);
+            map.addLayer(regionsLayerGroup);
+        }
+        applyFilters();
+    };
+
+    function applyFilters() {
+        if (currentLayer === 'stores') {
+            const rows = getFilteredStores();
+            renderStores(rows);
+        } else if (currentLayer === 'cities') {
+            const rows = getFilteredCities();
+            renderCities(rows);
+        } else if (currentLayer === 'regions') {
+            const rows = getFilteredRegions();
+            renderRegions(rows);
+        }
+    }
+
+    function resetFilters() {
+        [...document.querySelectorAll('#chain-checkboxes input[type="checkbox"]')].forEach(cb => cb.checked=true);
+        document.getElementById('f-region').value = '';
+        document.getElementById('f-city').value = '';
+        document.getElementById('f-search').value = '';
+        document.getElementById('sel-population-filter').value = 'all';
+        applyFilters();
+        map.setView(DEFAULT_CENTER, 5);
+    }
+
+    // ─── ИНИЦИАЛИЗАЦИЯ КАРТЫ ─────────────────────────────────────────────
+    function initMap() {
+        document.getElementById('loading').style.display = 'none';
+
+        map = L.map('map', { zoomControl:true, preferCanvas:true }).setView(DEFAULT_CENTER, 5);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom:19, attribution:'© OpenStreetMap © CARTO'
+        }).addTo(map);
+
+        cluster = L.markerClusterGroup({ chunkedLoading:true, spiderfyOnMaxZoom:true, showCoverageOnHover:false, maxClusterRadius:60 });
+        cityLayerGroup = L.layerGroup();
+        regionsLayerGroup   = L.layerGroup();
+        map.addLayer(cluster);
+
+        // ===== ФИЛЬТР СЕТЕЙ (стильные кнопки) =====
+        const chains = uniq(STORES.map(x => x.c));
+        const chainCheckboxes = document.getElementById('chain-checkboxes');
+        const counts = {};
+        STORES.forEach(s => { counts[s.c] = (counts[s.c]||0)+1; });
+        chainCheckboxes.innerHTML = '';
+        chains.forEach(chain => {
+            const color = COLOR_MAP[chain] || '#7c8798';
+            const btn = document.createElement('label');
+            btn.className = 'chain-checkbox-btn active';
+            btn.innerHTML = `
+                <input type="checkbox" value="${chain}" checked/>
+                <span class="dot" style="background:${color};"></span>
+                ${chain}
+                <span class="count">${counts[chain]||0}</span>
+            `;
+            chainCheckboxes.appendChild(btn);
+
+            btn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                const cb = this.querySelector('input[type="checkbox"]');
+                cb.checked = !cb.checked;
+                this.classList.toggle('active', cb.checked);
+                applyFilters();
+            });
+        });
+
+        // Остальные фильтры
+        const allRegions = uniq(Object.values(DETAILS).map(d => d.region).filter(Boolean));
+        const allCities = uniq(Object.values(DETAILS).map(d => d.city).filter(Boolean));
+        fillSelect(document.getElementById('f-region'), allRegions, 'Все регионы');
+        fillSelect(document.getElementById('f-city'), allCities, 'Все города');
+
+        document.getElementById('btn-apply').addEventListener('click', applyFilters);
+        document.getElementById('btn-reset').addEventListener('click', resetFilters);
+        document.getElementById('f-search').addEventListener('keydown', e => { if (e.key==='Enter') applyFilters(); });
+        document.getElementById('sel-population-filter').addEventListener('change', applyFilters);
+
+        const filtersEl = document.getElementById('filters');
+        const toggleBtn = document.getElementById('filter-toggle');
+        let collapsed = false;
+        toggleBtn.addEventListener('click', function() {
+            collapsed = !collapsed;
+            filtersEl.classList.toggle('collapsed', collapsed);
+            toggleBtn.innerHTML = collapsed ? '⚙️' : '⚙️ Фильтры';
+        });
+
+        switchLayer('stores');
+    }
+
+    // ─── ЗАГРУЗКА ДАННЫХ ──────────────────────────────────────────────────
+    async function loadAll() {
+        try {
+            const [storesRes, citiesRes, regionsRes, detailsRes] = await Promise.all([
+                fetch('/data/stores.json'),
+                fetch('/data/cities.json'),
+                fetch('/data/regions.json'),
+                fetch('/data/details.json')
+            ]);
+            if (!storesRes.ok || !citiesRes.ok || !regionsRes.ok || !detailsRes.ok) {
+                throw new Error('Ошибка загрузки данных');
+            }
+            STORES = await storesRes.json();
+            CITIES = await citiesRes.json();
+            REGIONS_DATA = await regionsRes.json();
+            DETAILS = await detailsRes.json();
+            initMap();
+        } catch (err) {
+            document.getElementById('loading').innerHTML = `
+                <div style="color:#E63946;font-size:18px;">❌ Ошибка загрузки данных</div>
+                <div style="font-size:14px;color:#6b7a8d;margin-top:10px;">${err.message}</div>
+                <button onclick="location.reload()" style="margin-top:20px;padding:10px 24px;border:none;border-radius:12px;background:#4f7cff;color:#fff;font-weight:600;cursor:pointer;">Попробовать снова</button>
+            `;
+            console.error('Load error:', err);
+        }
+    }
+
+    loadAll();
+    </script>
+</body>
+</html>
